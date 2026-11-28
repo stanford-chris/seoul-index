@@ -50,11 +50,13 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from atproto import Client, client_utils, models
+from atproto import client_utils, models
 
+import bsky_session
 import net_guard
 from seoul_index_card import render_card, CardRenderError, curly
 from seoul_index_post import (
+    SESSION_FILE,
     KMA_NOW_NX, KMA_NOW_NY, SEOUL_TZ, KEYCHAIN_SERVICE,
     http_get_json, keychain_password, strip_emoji,
     source_reply, tag_line, _wx_rows, _wx_num, with_weekday,
@@ -600,9 +602,8 @@ def main():
     shutil.rmtree(out_dir, ignore_errors=True)
 
     handle = config['handle']
-    password = keychain_password(handle, KEYCHAIN_SERVICE)
-    bsky = Client()
-    bsky.login(handle, password)
+    bsky = bsky_session.login(handle, lambda: keychain_password(handle, KEYCHAIN_SERVICE),
+                              SESSION_FILE)
 
     def _reply(parent_ref, root_ref):
         return models.AppBskyFeedPost.ReplyRef(parent=parent_ref, root=root_ref)

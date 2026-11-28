@@ -1690,7 +1690,7 @@ class TheKoreanCardMustBeInKorean(unittest.TestCase):
         src = inspect.getsource(S.main)
         self.assertIn('except CardRefused', src)
         # Caught before the login and every send, so nothing reaches Bluesky.
-        self.assertLess(src.index('except CardRefused'), src.index('bsky.login'))
+        self.assertLess(src.index('except CardRefused'), src.index('bsky_session.login'))
 
     def test_a_dry_run_writes_nothing_to_the_estate_log(self):
         """A test filing itself with the Sunday review is a fault invented by

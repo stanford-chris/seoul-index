@@ -55,8 +55,9 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from atproto import Client, client_utils, models
+from atproto import client_utils, models
 
+import bsky_session
 import limit_guard
 import net_guard
 from seoul_index_card import (render_card, render_bus_route_map, render_station_map,
@@ -117,6 +118,9 @@ def reporting():
     """
     return __name__ == '__main__' and not DRY_RUN and OBSERVE.exists()
 KEYCHAIN_SERVICE = 'seoulindex-bluesky'
+# The saved Bluesky session (bsky_session.py), shared by every script that posts
+# to this account, seoul-transit-art in ~/Scripts included.
+SESSION_FILE = Path(__file__).resolve().parent / '.bsky_session'
 CLAUDE_TOKEN_ACCOUNT = 'seoulbot'
 CLAUDE_TOKEN_SERVICE = 'claude-oauth-token'
 CLAUDE_MODEL = 'claude-sonnet-5'  # wit + Korean; easy to change if unavailable
@@ -13554,9 +13558,8 @@ def main():
         return
 
     handle = config['handle']
-    password = keychain_password(handle, KEYCHAIN_SERVICE)
-    bsky = Client()
-    bsky.login(handle, password)
+    bsky = bsky_session.login(handle, lambda: keychain_password(handle, KEYCHAIN_SERVICE),
+                              SESSION_FILE)
     posted_uri = None
     if cards:
         (en_bytes, en_size), (ko_bytes, ko_size) = cards['en'], cards['ko']

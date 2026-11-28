@@ -51,10 +51,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from atproto import Client, client_utils, models
+from atproto import client_utils, models
 
+import bsky_session
 from seoul_index_card import render_prose_card, curly
-from seoul_index_post import CONFIG, KEYCHAIN_SERVICE, keychain_password
+from seoul_index_post import CONFIG, KEYCHAIN_SERVICE, SESSION_FILE, keychain_password
 # all_records only reads the repo. It lives in wipe_posts because that is where
 # it was first needed, and --replace needs the same listing: the records of one
 # thread, straight from the PDS rather than from a feed view.
@@ -357,9 +358,8 @@ def main():
 
     config = json.loads(CONFIG.read_text())
     handle = config['handle']
-    password = keychain_password(handle, KEYCHAIN_SERVICE)
-    bsky = Client()
-    bsky.login(handle, password)
+    bsky = bsky_session.login(handle, lambda: keychain_password(handle, KEYCHAIN_SERVICE),
+                              SESSION_FILE)
 
     # Read this before posting: once the new root is pinned the old uri is gone
     # from the profile record, and with it the only pointer to what to delete.

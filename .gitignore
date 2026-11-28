@@ -73,3 +73,6 @@ station_rank_history.json
 # here (and on the NAS). Initial fill by korail_station_history_backfill.py.
 korail_station_history.json
 railcommuter_cache.json
+
+# Saved Bluesky session: live tokens (bsky_session.py)
+.bsky_session*
