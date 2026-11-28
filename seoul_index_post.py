@@ -9930,6 +9930,18 @@ def daily_already_posted(cat, state):
     return False, ''
 
 
+def stamp_rotation(state):
+    """The rotation's own clock, `last_rotation_at`, for bot_health_check.py.
+
+    ⚠️ last_success_at is stamped by every post, the 09:10 --daily=wxday and
+    Friday busweekend slots included, so it stayed fresh while every rotation
+    slot failed from 24 to 28 November 2026 and the health check never
+    alerted. Only the unattended rotation runs write this; --only and --daily
+    (which sets ONLY_CAT) never do. Call it after last_success_at is set."""
+    if not ONLY_CAT:
+        state['last_rotation_at'] = state['last_success_at']
+
+
 def stamp_daily_day(state, primary):
     """Record the data day `primary` just posted, for daily_already_posted().
     Stamped on every live post of a vein that carries a day, hand-run or
@@ -13679,6 +13691,7 @@ def main():
     # its turn.
     state['last_cat'] = primary
     state['last_success_at'] = datetime.now(timezone.utc).isoformat()
+    stamp_rotation(state)
     state.setdefault('cat_last_at', {})[primary] = state['last_success_at']
     stamp_daily_day(state, primary)
     if promoted:

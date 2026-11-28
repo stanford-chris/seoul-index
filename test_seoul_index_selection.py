@@ -1709,5 +1709,23 @@ class TheKoreanCardMustBeInKorean(unittest.TestCase):
 
 
 
+class RotationStamp(unittest.TestCase):
+    """last_rotation_at is what bot_health_check.py reads for the four
+    rotation slots; the side slots must never refresh it (28 November 2026)."""
+
+    def test_rotation_run_stamps_it(self):
+        state = {'last_success_at': '2026-11-28T03:43:04+00:00'}
+        with unittest.mock.patch.object(S, 'ONLY_CAT', None):
+            S.stamp_rotation(state)
+        self.assertEqual(state['last_rotation_at'], state['last_success_at'])
+
+    def test_daily_or_only_run_leaves_it_alone(self):
+        state = {'last_success_at': '2026-11-28T00:23:02+00:00',
+                 'last_rotation_at': '2026-11-24T03:31:00+00:00'}
+        with unittest.mock.patch.object(S, 'ONLY_CAT', 'wxday'):
+            S.stamp_rotation(state)
+        self.assertEqual(state['last_rotation_at'], '2026-11-24T03:31:00+00:00')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
