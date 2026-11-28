@@ -10188,8 +10188,30 @@ def promote_starved(pool, state):
     counts = collections.Counter(f['cat'] for f in pool)
     seen = state.get('cat_last_at') or {}
     now = datetime.now(timezone.utc)
+    # ⚠️ A vein with nothing new to say is not starved, however long it has
+    # waited. The weather vein's card is last month against the same month
+    # fifty years back, so it changes once a month: posted on 1 November 2026
+    # with October, it offered the same four lines until December. Past
+    # STARVE_DAYS the floor promoted it, select_fresh refused the card as
+    # word for word its last (last_card_by_cat), the reselect could field
+    # only one pair, and compose() raised "too few valid picks: 2". Past
+    # SEVERE_STARVE_DAYS that happened on every run, so every rotation slot
+    # from 24 November 16:30 failed. When every line the vein offers was on
+    # its own last card, any card it can build repeats that one: skip it, and
+    # it comes back on its own the day its figures change.
+    own_last = {c: set(sig) for c, sig
+                in (state.get('last_card_by_cat') or {}).items()}
+    lines = collections.defaultdict(set)
+    for f in pool:
+        lines[f['cat']].add(content_key(f))
+    stale = sorted(c for c in counts if own_last.get(c) and lines[c] <= own_last[c])
+    if stale:
+        print(f'Vein floor: skipping {", ".join(stale)}: every line offered '
+              f'was on its last card, so there is nothing new to promote.')
     starved = []
     for cat, n in counts.items():
+        if cat in stale:
+            continue
         # rush is a genuine two-line vein by design (one station, two hours)
         # and can never clear the general floor; every other vein still needs
         # STARVE_MIN_FACTS, which is what guards against a card too thin to

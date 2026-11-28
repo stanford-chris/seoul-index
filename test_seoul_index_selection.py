@@ -129,6 +129,39 @@ class VeinFloor(unittest.TestCase):
         _, cat = S.promote_starved(POOL, state)
         self.assertIsNotNone(cat)
 
+    def test_vein_repeating_its_last_card_is_not_promoted(self):
+        # 28 November 2026: weather (one card a month) was promoted on every
+        # run from 24 November with the October card it had already posted,
+        # the repeat guard refused it and compose() raised. With every line
+        # it offers already on its last card, the next-oldest vein goes.
+        last = sorted(S.content_key(x) for x in POOL if x['cat'] == 'world')
+        state = {'cat_last_at': {'crowd': ago(1), 'world': ago(S.SEVERE_STARVE_DAYS + 3),
+                                 'culture': ago(S.SEVERE_STARVE_DAYS + 1)},
+                 'last_cat': 'wxday', 'last_promoted_cat': 'wxday',
+                 'last_card_by_cat': {'world': last}}
+        pool, cat = S.promote_starved(POOL, state)
+        self.assertEqual(cat, 'culture')
+        self.assertTrue(all(x['cat'] == 'culture' for x in pool))
+
+    def test_only_stale_vein_starved_means_no_promotion(self):
+        last = sorted(S.content_key(x) for x in POOL if x['cat'] == 'world')
+        state = {'cat_last_at': {'crowd': ago(1), 'world': ago(30),
+                                 'culture': ago(1)},
+                 'last_card_by_cat': {'world': last}}
+        pool, cat = S.promote_starved(POOL, state)
+        self.assertIsNone(cat)
+        self.assertEqual(len(pool), len(POOL))
+
+    def test_vein_with_one_new_line_is_still_promoted(self):
+        # A new figure on any line is something new to say (the fertility
+        # card's 0.748 -> 0.799), so the floor still reaches the vein.
+        last = sorted(S.content_key(x) for x in POOL if x['cat'] == 'world')[:-1]
+        state = {'cat_last_at': {'crowd': ago(1), 'world': ago(30),
+                                 'culture': ago(1)},
+                 'last_card_by_cat': {'world': last}}
+        _, cat = S.promote_starved(POOL, state)
+        self.assertEqual(cat, 'world')
+
     def test_unparseable_stamp_counts_as_starved_not_as_a_crash(self):
         state = {'cat_last_at': {'crowd': 'not-a-date', 'world': ago(0),
                                  'culture': ago(0)}}
