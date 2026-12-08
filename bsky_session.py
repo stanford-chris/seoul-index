@@ -6,6 +6,13 @@ and refresh, and the password is read only when there is no saved session or
 the saved one is refused. A network or server fault is not a refusal: the
 same session is tried again, and no password login is spent on it.
 
+Nor is any other error. On 8 December 2026 Bluesky marked @seoulsky's handle
+invalid, and the profile lookup that follows every login failed with "Profile
+not found". The saved session was fine, but it was counted as refused, so every
+five-minute run spent a password login that failed the same way: 22 in a
+day. Now only a refused token (`token_refused`) reads the password; anything
+else is raised for the run to log.
+
 The session file holds live tokens. It is gitignored and mode 600.
 The same file is copied into each repo that uses it; keep the copies alike.
 """
@@ -32,6 +39,21 @@ def read_session(path):
     except (OSError, ValueError) as exc:
         print(f'saved session unreadable ({type(exc).__name__})')
         return ''
+
+
+TOKEN_ERRORS = {'ExpiredToken', 'InvalidToken', 'AuthenticationRequired', 'AuthMissing'}
+
+
+def token_refused(exc):
+    """True if Bluesky refused the saved tokens themselves, so only a new
+    password login can help. A malformed session string counts too."""
+    from atproto import exceptions
+    if isinstance(exc, (ValueError, exceptions.UnauthorizedError)):
+        return True
+    if isinstance(exc, exceptions.BadRequestError):
+        content = getattr(exc.response, 'content', None)
+        return getattr(content, 'error', None) in TOKEN_ERRORS
+    return False
 
 
 def login(handle, password, session_path, client_class=None, retries=4, sleep=time.sleep):
@@ -74,6 +96,10 @@ def login(handle, password, session_path, client_class=None, retries=4, sleep=ti
                     sleep(2 * (attempt + 1))
                 continue
             except (exceptions.AtProtocolError, ValueError) as exc:
+                if not token_refused(exc):
+                    print(f'saved session not refused, but login failed ({type(exc).__name__}); '
+                          'no password login spent')
+                    raise
                 print(f'saved session refused ({type(exc).__name__}); using the password')
                 refused = saved
         if secret is None:

@@ -91,12 +91,25 @@ class TestLogin(unittest.TestCase):
         self.assertEqual(self.path.read_text(), 'refreshed')
 
     def test_refused_session_falls_back_to_password_once(self):
-        for error in (exceptions.BadRequestError(), exceptions.UnauthorizedError(), ValueError()):
+        for error in (bad_request('ExpiredToken'), bad_request('InvalidToken'),
+                      exceptions.UnauthorizedError(), ValueError()):
             self.path.write_text('revoked')
             self.log.clear()
             self.login(fake_client(self.log, session_errors=[error]))
             self.assertEqual(self.log, [('session', 'revoked'), ('password', 'h.test', 'pw')])
             self.assertEqual(self.path.read_text(), 'created-session')
+
+    def test_other_refusal_raises_without_reading_the_password(self):
+        # 8 December 2026: a handle marked invalid failed the profile lookup
+        # after every login, and each run spent a password login on it.
+        for error in (bad_request('InvalidRequest', 'Profile not found'),
+                      exceptions.BadRequestError()):
+            self.path.write_text('saved')
+            self.log.clear()
+            with self.assertRaises(exceptions.BadRequestError):
+                self.login(fake_client(self.log, session_errors=[error]), password=self.no_password)
+            self.assertEqual(self.log, [('session', 'saved')])
+            self.assertEqual(self.path.read_text(), 'saved')
 
     def test_network_or_server_fault_never_spends_a_password_login(self):
         self.path.write_text('saved')
@@ -145,6 +158,14 @@ class TestWiring(unittest.TestCase):
             self.assertNotIn('.login(HANDLE', source.replace('bsky_session.login(HANDLE', ''), name)
             self.assertNotIn('.login(handle', source.replace('bsky_session.login(handle', ''), name)
             self.assertNotIn('Client()', source, name)
+
+
+def bad_request(error, message=None):
+    """A 400 shaped the way the real library raises one."""
+    from atproto_client.models.common import XrpcError
+    from atproto_client.request import Response
+    return exceptions.BadRequestError(Response(
+        success=False, status_code=400, content=XrpcError(error=error, message=message), headers={}))
 
 
 def _stop_after_register(client):
