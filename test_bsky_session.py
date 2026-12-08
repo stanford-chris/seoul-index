@@ -63,12 +63,45 @@ class TestLogin(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.path = Path(self.dir.name) / '.bsky_session'
         self.log = []
+        self.mails = []
 
     def tearDown(self):
         self.dir.cleanup()
 
     def login(self, client, password=lambda: 'pw'):
-        return B.login('h.test', password, self.path, client_class=client, sleep=lambda s: None)
+        return B.login('h.test', password, self.path, client_class=client, sleep=lambda s: None,
+                       alert=lambda subject, body: self.mails.append((subject, body)))
+
+    def test_failed_login_mails_once_until_a_login_works(self):
+        error = lambda: bad_request('InvalidRequest', 'Profile not found')
+        for _ in range(3):
+            self.path.write_text('saved')
+            with self.assertRaises(exceptions.BadRequestError):
+                self.login(fake_client(self.log, session_errors=[error()]), password=self.no_password)
+        self.assertEqual(len(self.mails), 1)
+        subject, body = self.mails[0]
+        self.assertEqual(subject, '[bot health] h.test: login FAILED, BadRequestError')
+        self.assertIn('Profile not found', body)
+        self.login(fake_client(self.log), password=self.no_password)      # works again
+        self.assertFalse(self.path.with_name('.bsky_session.alerted').exists())
+        with self.assertRaises(exceptions.BadRequestError):
+            self.login(fake_client(self.log, session_errors=[error()]), password=self.no_password)
+        self.assertEqual(len(self.mails), 2)
+
+    def test_good_login_sends_no_mail(self):
+        self.login(fake_client(self.log))
+        self.path.write_text('saved')
+        self.login(fake_client(self.log), password=self.no_password)
+        self.assertEqual(self.mails, [])
+
+    def test_mail_that_will_not_send_raises_nothing(self):
+        # The real sender, pointed at a mailer that does not exist.
+        real = B.ESTATE_MAIL
+        B.ESTATE_MAIL = Path(self.dir.name) / 'no_such_mailer.py'
+        try:
+            B.send_alert('[bot health] test', 'body')       # must not raise
+        finally:
+            B.ESTATE_MAIL = real
 
     def no_password(self):
         raise AssertionError('password read')
