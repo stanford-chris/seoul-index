@@ -200,16 +200,16 @@ class Library(ChecksOn):
 
 class Price(ChecksOn):
     def test_agreeing_fields_pass(self):
-        rows = [{'SPCIES': '특란(60g)', 'QY': '10개'}]
+        rows = [{'VRTY': '특란(60g)', 'QTY': '10개'}]
         self.assertTrue(S.price_product_consistent('계란 10개', rows))
 
     def test_a_variety_listing_two_grades_is_skipped(self):
-        rows = [{'SPCIES': '한우, 1등급, 1+등급 등심', 'QY': ''}]
+        rows = [{'VRTY': '한우, 1등급, 1+등급 등심', 'QTY': ''}]
         with mock.patch('builtins.print'):
             self.assertFalse(S.price_product_consistent('소고기(국산) 100g', rows))
 
     def test_a_quantity_naming_another_unit_is_skipped(self):
-        rows = [{'SPCIES': '(국산)염장고등어', 'QY': '1마리'}]
+        rows = [{'VRTY': '(국산)염장고등어', 'QTY': '1마리'}]
         with mock.patch('builtins.print'):
             self.assertFalse(S.price_product_consistent('고등어(염장) 1손(대)', rows))
 

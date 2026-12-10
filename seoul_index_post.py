@@ -4160,36 +4160,15 @@ PRICE_KIND = {'전통시장': ('a traditional market', '전통시장'),
 PRICE_PERIOD = {'en': None, 'ko': None}
 PRICE_LABEL = {'en': None, 'ko': None}
 
-# ⚠️ FIELD RENAMES, 30 November to 4 December 2026. The Open Data Plaza mailed
-# on 16 November 2026 that this service's output fields get new names (P_DATE
-# becomes CHCK_YMD, A_PRICE becomes PRC, and so on), rolled out gradually on
-# dates that may slip. Every row is put into the old names on arrival, so the
-# vein reads either, and the date is normalized to YYYY-MM-DD in case the new
-# field drops the hyphens. Once the new names are seen live, read them directly
-# and drop this table.
-PRICE_FIELD_RENAMES = {
-    'SN': 'P_SEQ', 'MRKT_MART_NM': 'M_NAME', 'ITEM_NAME': 'A_NAME',
-    'VRTY': 'SPCIES', 'QTY': 'QY', 'PRC': 'A_PRICE', 'RMRK': 'ADD_COL',
-    'MRKT_TYPE_SE_NM': 'M_TYPE_NAME', 'SGG_NM': 'M_GU_NAME', 'CHCK_YMD': 'P_DATE',
-}
-
-
-def _price_row_compat(r):
-    """One feed row in the old field names, whichever names it arrived in."""
-    out = dict(r)
-    for new, old in PRICE_FIELD_RENAMES.items():
-        if new in out and old not in out:
-            out[old] = out[new]
-    m = re.match(r'(\d{4})[-./]?(\d{2})[-./]?(\d{2})', str(out.get('P_DATE') or '').strip())
-    if m:
-        out['P_DATE'] = '-'.join(m.groups())
-    return out
+# The feed's output fields were renamed on 30 November to 4 December 2026
+# (P_DATE became CHCK_YMD, A_PRICE became PRC, and so on). The new names are
+# read directly; they were seen live on 10 December 2026.
 
 
 def _price_rows(api_key):
     """The newest survey round: every row dated within PRICE_WINDOW_DAYS of
     the newest, paged newest-first, duplicates (the feed serves some rows
-    twice under one P_SEQ) dropped. [] on any failure: a round cut short
+    twice under one SN) dropped. [] on any failure: a round cut short
     by a failed page is not a round."""
     rows, seen, cutoff = [], set(), None
     for page in range(PRICE_MAX_PAGES):
@@ -4203,19 +4182,19 @@ def _price_rows(api_key):
         body = d.get(PRICE_SVC) or {}
         if ((body.get('RESULT') or {}).get('CODE') or '') != 'INFO-000':
             return []
-        got = [_price_row_compat(r) for r in (body.get('row') or [])]
+        got = body.get('row') or []
         if not got:
             return []
         if cutoff is None:
             try:
-                newest = datetime.strptime(got[0].get('P_DATE') or '', '%Y-%m-%d')
+                newest = datetime.strptime(got[0].get('CHCK_YMD') or '', '%Y-%m-%d')
             except ValueError:
                 return []
             cutoff = (newest - timedelta(days=PRICE_WINDOW_DAYS)).strftime('%Y-%m-%d')
         for r in got:
-            if (r.get('P_DATE') or '') < cutoff:
+            if (r.get('CHCK_YMD') or '') < cutoff:
                 return rows
-            key = r.get('P_SEQ')
+            key = r.get('SN')
             if key in seen:
                 continue
             seen.add(key)
@@ -4239,16 +4218,16 @@ def price_product_consistent(a_name, rows):
     the variety of 소고기(국산) is "한우, 1등급, 1+등급 등심", two grades, so the
     cheapest and dearest shops can be selling different meat; and the product
     name and the quantity field name different units, 고등어(염장) 1손 (a pair)
-    against QY 1마리 (one fish), and 맥주 1캔 (a can) against QY 1병 (a bottle).
+    against QTY 1마리 (one fish), and 맥주 1캔 (a can) against QTY 1병 (a bottle).
     Every other product agreed."""
     rows = list(rows)
-    spc = {(r.get('SPCIES') or '').strip() for r in rows}
+    spc = {(r.get('VRTY') or '').strip() for r in rows}
     if any(',' in x for x in spc):
         print(f'price: {a_name} skipped, its variety lists alternatives ({", ".join(spc)})')
         return False
     named = [c for c in PRICE_COUNTERS if re.search(rf'\d{c}', a_name)]
     for r in rows:
-        qy = (r.get('QY') or '').strip()
+        qy = (r.get('QTY') or '').strip()
         m = re.fullmatch(r'\d+(\D+)', qy)
         if m and named and m.group(1) not in named:
             print(f'price: {a_name} skipped, the quantity field reads {qy}')
@@ -4264,35 +4243,35 @@ def price_facts(api_key, state):
         return []
     # SHAPE: a whole round reaches every district (25 in the four days to
     # 2 October 2026); fewer means part of the city stands for all of it.
-    gus = {r.get('M_GU_NAME') for r in rows if r.get('M_GU_NAME')}
+    gus = {r.get('SGG_NM') for r in rows if r.get('SGG_NM')}
     require(len(gus) >= PRICE_MIN_DISTRICTS,
             f'the survey round covers {len(gus)} districts, under {PRICE_MIN_DISTRICTS}')
     for a_name, en_label, ko_label in price_window(state):
         latest = {}         # market -> its newest row for this product
         for r in rows:
-            if (r.get('A_NAME') or '') != a_name:
+            if (r.get('ITEM_NAME') or '') != a_name:
                 continue
             # A row with a note is not the standard product at its shelf
             # price: the notes are discounts (할인, 세일, 농식품부 할인지원,
             # which put 10 eggs at ₩1,994), multi-buy prices, imported stock
             # (미국산, 중국산) and other grades. 7 percent of rows, left out.
-            if (r.get('ADD_COL') or '').strip():
+            if (r.get('RMRK') or '').strip():
                 continue
-            m = r.get('M_NAME') or ''
-            if m and (m not in latest or r['P_DATE'] > latest[m]['P_DATE']):
+            m = r.get('MRKT_MART_NM') or ''
+            if m and (m not in latest or r['CHCK_YMD'] > latest[m]['CHCK_YMD']):
                 latest[m] = r
-        # SHAPE: one product is one brand and variety (SPCIES), or the
+        # SHAPE: one product is one brand and variety (VRTY), or the
         # cheapest and dearest can be two different things. One each, for
         # every product listed, on 7 October 2026; a product that grows a
         # second is skipped, not compared.
-        if len({(r.get('SPCIES') or '').strip() for r in latest.values()}) > 1:
+        if len({(r.get('VRTY') or '').strip() for r in latest.values()}) > 1:
             continue
         if not price_product_consistent(a_name, latest.values()):
             continue
         shops = []
         for r in latest.values():
-            kind = PRICE_KIND.get(r.get('M_TYPE_NAME') or '')
-            gu_ko = r.get('M_GU_NAME') or ''
+            kind = PRICE_KIND.get(r.get('MRKT_TYPE_SE_NM') or '')
+            gu_ko = r.get('SGG_NM') or ''
             if not kind or not gu_ko:
                 continue
             gu_en = en_name(gu_ko, 'districts')
@@ -4300,11 +4279,11 @@ def price_facts(api_key, state):
                 continue        # unmapped: en_name says so, and a Korean
                                 # district on the English card is not a line
             try:
-                price = float(r.get('A_PRICE'))
+                price = float(r.get('PRC'))
             except (TypeError, ValueError):
                 continue
             if price > 0:
-                shops.append((price, kind, gu_en, gu_ko, r['P_DATE']))
+                shops.append((price, kind, gu_en, gu_ko, r['CHCK_YMD']))
         if len(shops) < PRICE_MIN_LINES:
             continue
         shops.sort()

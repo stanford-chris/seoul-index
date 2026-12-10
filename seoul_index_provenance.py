@@ -208,7 +208,7 @@ PROVENANCE = {
         'verified': V,
         'checks': [c(S, B, 'The round reaches at least 22 districts (25 measured).'),
                    c(S, B, 'One variety per product, and no variety listing alternatives: 소고기(국산) “한우, 1등급, 1+등급 등심” is skipped.'),
-                   c(S, B, 'The product name and the quantity field name the same unit: 고등어(염장) 1손 against QY 1마리 and 맥주 1캔 against QY 1병 are skipped.'),
+                   c(S, B, 'The product name and the quantity field name the same unit: 고등어(염장) 1손 against QTY 1마리 and 맥주 1캔 against QTY 1병 are skipped.'),
                    c(R, N, 'No other publisher’s prices for the same markets.')],
     },
     'water': {

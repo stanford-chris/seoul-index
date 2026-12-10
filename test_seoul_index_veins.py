@@ -305,9 +305,9 @@ _PSEQ = iter(range(1, 10**6))
 
 
 def prow(a_name, price, gu, kind='전통시장', date='2026-08-14', market=None):
-    return {'A_NAME': a_name, 'A_PRICE': str(price), 'M_GU_NAME': gu,
-            'M_TYPE_NAME': kind, 'P_DATE': date, 'P_SEQ': next(_PSEQ),
-            'M_NAME': market or f'{gu} {kind} 시장'}
+    return {'ITEM_NAME': a_name, 'PRC': str(price), 'SGG_NM': gu,
+            'MRKT_TYPE_SE_NM': kind, 'CHCK_YMD': date, 'SN': next(_PSEQ),
+            'MRKT_MART_NM': market or f'{gu} {kind} 시장'}
 
 
 # A row older than the window, so the newest-first paging knows the round is
@@ -334,7 +334,7 @@ def round_filler(date='2026-08-14'):
 
 class PriceSpreadGuard(unittest.TestCase):
     def facts(self, rows, state=None):
-        rows = sorted(rows + round_filler(), key=lambda r: r['P_DATE'], reverse=True) + [old_row()]
+        rows = sorted(rows + round_filler(), key=lambda r: r['CHCK_YMD'], reverse=True) + [old_row()]
         with Stub({'ListNecessariesPrices':
                    ok('ListNecessariesPricesService', rows)}):
             return S.price_facts('KEY', state if state is not None else {})
@@ -397,7 +397,7 @@ class PriceSpreadGuard(unittest.TestCase):
     def test_a_noted_price_is_left_out(self):
         rows = [prow(CABBAGE, 3000, '노원구'), prow(CABBAGE, 3500, '광진구'),
                 prow(CABBAGE, 6900, '동작구'), prow(CABBAGE, 1000, '중구')]
-        rows[-1]['ADD_COL'] = '농식품부 할인지원'
+        rows[-1]['RMRK'] = '농식품부 할인지원'
         self.assertNotIn('₩1,000', {f['value_en'] for f in self.facts(rows, {'price_i': 1})})
 
     @unittest.mock.patch.object(S, 'SOURCE_CHECKS', True)
@@ -411,7 +411,7 @@ class PriceSpreadGuard(unittest.TestCase):
     def test_a_product_with_two_brands_is_not_compared(self):
         rows = [prow(CABBAGE, 3000, '노원구'), prow(CABBAGE, 3500, '광진구'),
                 prow(CABBAGE, 6900, '동작구')]
-        rows[0]['SPCIES'] = '다른 품종'
+        rows[0]['VRTY'] = '다른 품종'
         self.assertEqual(self.facts(rows, {'price_i': 1}), [])
 
     def test_a_round_that_never_ends_is_not_used(self):
@@ -421,52 +421,31 @@ class PriceSpreadGuard(unittest.TestCase):
             self.assertEqual(S.price_facts('KEY', {'price_i': 1}), [])
 
 
-# The Open Data Plaza renames this service's fields between 30 November and
-# 4 December 2026 (mailed 16 November), gradually, so a page can carry either.
-def renamed(r, compact_date=False):
-    back = {old: new for new, old in S.PRICE_FIELD_RENAMES.items()}
-    out = {back.get(k, k): v for k, v in r.items()}
-    if compact_date:
-        out['CHCK_YMD'] = out['CHCK_YMD'].replace('-', '')
-    return out
-
-
-class PriceFieldRenames(unittest.TestCase):
+# The Open Data Plaza renamed this service's fields between 30 November and
+# 4 December 2026. The vein reads the new names only.
+class PriceFieldNames(unittest.TestCase):
     ROWS = [(2000, '노원구', '대형마트', '2026-08-10'), (3500, '광진구', '전통시장', '2026-08-12'),
             (6900, '동작구', '전통시장', '2026-08-14')]
 
-    def run_rows(self, rows, convert):
-        rows = sorted(rows + round_filler(), key=lambda r: r['P_DATE'], reverse=True) + [old_row()]
-        rows = [convert(i, r) for i, r in enumerate(rows)]
+    def run_rows(self, rows):
+        rows = sorted(rows + round_filler(), key=lambda r: r['CHCK_YMD'], reverse=True) + [old_row()]
         with Stub({'ListNecessariesPrices': ok('ListNecessariesPricesService', rows)}):
             return {f['value_en'] for f in S.price_facts('KEY', {'price_i': 1})}
 
-    def check(self, convert):
-        vals = self.run_rows([prow(CABBAGE, p, gu, kind, date=d) for p, gu, kind, d in self.ROWS],
-                             convert)
+    def rows(self):
+        return [prow(CABBAGE, p, gu, kind, date=d) for p, gu, kind, d in self.ROWS]
+
+    def test_new_names_build_a_card(self):
+        vals = self.run_rows(self.rows())
         self.assertIn('₩2,000', vals)
         self.assertIn('₩6,900', vals)
         self.assertEqual(S.PRICE_PERIOD['en'], 'August 10 to 14')
 
-    def test_old_names(self):
-        self.check(lambda i, r: r)
-
-    def test_new_names(self):
-        self.check(lambda i, r: renamed(r))
-
-    def test_new_names_with_a_compact_date(self):
-        self.check(lambda i, r: renamed(r, compact_date=True))
-
-    def test_a_page_mixing_both(self):
-        self.check(lambda i, r: renamed(r) if i % 2 else r)
-
-    def test_a_noted_price_is_left_out_under_the_new_names(self):
-        rows = [prow(CABBAGE, 3000, '노원구'), prow(CABBAGE, 3500, '광진구'),
-                prow(CABBAGE, 6900, '동작구'), prow(CABBAGE, 1000, '중구')]
-        rows[-1]['ADD_COL'] = '농식품부 할인지원'
-        vals = self.run_rows(rows, lambda i, r: renamed(r))
-        self.assertIn('₩6,900', vals)
-        self.assertNotIn('₩1,000', vals)
+    def test_a_feed_back_on_the_old_names_posts_nothing(self):
+        old = {'CHCK_YMD': 'P_DATE', 'PRC': 'A_PRICE', 'ITEM_NAME': 'A_NAME'}
+        rows = [{old.get(k, k): v for k, v in r.items()} for r in self.rows()]
+        with Stub({'ListNecessariesPrices': ok('ListNecessariesPricesService', rows)}):
+            self.assertEqual(S.price_facts('KEY', {'price_i': 1}), [])
 
 
 # ---------------------------------------------------------------------------
