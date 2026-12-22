@@ -10328,8 +10328,14 @@ def select(pool, state):
     while True:
         last = attempt == attempts - 1
         try:
+            # No prompt caching on this call, 23 December 2026, his call: each
+            # one wrote its whole prompt to the cache at twice the input price
+            # and few read it back (week to 22 December: $4.00 at list prices
+            # against $2.76 uncached). ⚠️ NOT in claude_env(): the label check
+            # shares that and does reuse its cache ($0.51 against $0.61).
             r = subprocess.run(['claude', '-p', *CONFINED, '--model', CLAUDE_MODEL, prompt],
-                               capture_output=True, text=True, env=claude_env(),
+                               capture_output=True, text=True,
+                               env={**claude_env(), 'DISABLE_PROMPT_CACHING': '1'},
                                stdin=subprocess.DEVNULL, timeout=CLAUDE_TIMEOUT)
         except subprocess.TimeoutExpired:
             if last:
