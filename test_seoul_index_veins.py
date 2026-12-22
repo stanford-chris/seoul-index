@@ -10,7 +10,7 @@ live rather than through a composed card.
 No network, no model call, no posting: http_get_json is stubbed per test.
 """
 import json, re, sys, types, unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.argv = ['test']
@@ -1827,6 +1827,42 @@ class BusRoutesVein(unittest.TestCase):
         self.assertEqual(second['value_en'], '25')
         self.assertEqual(second['cat'], 'busroutes'); self.assertTrue(second['pin'])
 
+    def _day_feeds(self, no_bus_on):
+        """Stub whose bus feed has nothing for the `no_bus_on` newest days."""
+        today = datetime.now(S.SEOUL_TZ).date()
+        missing = {(today - timedelta(days=2 + i)).strftime('%Y%m%d') for i in range(no_bus_on)}
+        stub = Stub({'CardSubwayStatsNew': ok('CardSubwayStatsNew', self.SUB_ROWS),
+                     'CardBusStatisticsServiceNew': ok('CardBusStatisticsServiceNew', self.FIVE_ROUTES)})
+        get = stub._get
+        stub._get = lambda url: (
+            {'RESULT': {'CODE': 'INFO-200'}}
+            if 'CardBusStatisticsServiceNew' in url and url.rsplit('/', 1)[1] in missing else get(url))
+        return stub, (today - timedelta(days=2 + no_bus_on)).strftime('%Y%m%d')
+
+    def test_a_day_whose_buses_are_not_out_yet_falls_back_to_the_day_before(self):
+        # 22 December 2026: 19 December had subway rows and no bus rows, and
+        # the 20:30 run died on a KeyError.
+        stub, want = self._day_feeds(1)
+        state = {}
+        with stub:
+            facts = S.transport_facts('unused-key', state)
+        self.assertEqual(state['transport_cache']['date'], want)
+        self.assertIsNotNone(self.by_id(facts, 'bus_total'))
+
+    def test_no_bus_day_in_reach_withholds_the_vein(self):
+        stub, _ = self._day_feeds(8)
+        with stub:
+            self.assertEqual(S.transport_facts('unused-key', {}), [])
+
+    def test_bus_rows_gone_after_the_day_was_chosen_fail_the_check_not_the_run(self):
+        with unittest.mock.patch.object(S, '_latest_daily', return_value=('20261219', 2)), \
+                unittest.mock.patch.object(S, 'require', side_effect=lambda c, m: None if c or 'no bus rows' not in m
+                                           else (_ for _ in ()).throw(S.SourceCheckFailed(m))), \
+                Stub({'CardSubwayStatsNew': ok('CardSubwayStatsNew', self.SUB_ROWS),
+                      'CardBusStatisticsServiceNew': {'RESULT': {'CODE': 'INFO-200'}}}), \
+                unittest.mock.patch('builtins.print'):
+            self.assertEqual(S.guarded(S.transport_facts, 'unused-key', {}), [])
+
     def test_ranked_by_boardings_per_stop_with_the_average_as_fourth_line(self):
         facts = self._facts(self.FIVE_ROUTES)
         top = self.by_id(facts, 'bus_busiest_route')
@@ -1872,6 +1908,7 @@ class BusRoutesVein(unittest.TestCase):
         self.assertEqual(self.by_id(facts, 'bus_quietest_route')['label_en'], 'Quietest: 7719')
 
     def test_no_bus_data_at_all_withholds_the_whole_ranking(self):
+        S.RANKED_CARD_INFO.pop('busroutes', None)   # another test's; a run starts empty
         facts = self._facts([])
         for fid in ('bus_busiest_route', 'bus_second_route',
                     'bus_quietest_route', 'bus_route_total'):

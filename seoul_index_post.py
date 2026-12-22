@@ -1430,8 +1430,9 @@ def air_facts(api_key):
         return []
 
 
-def _latest_daily(api_key, service, day_field_ok):
-    """Walk back from today (KST) to the most recent date the service has rows for."""
+def _latest_daily(api_key, service, day_field_ok, also=None):
+    """Walk back from today (KST) to the most recent date the service has rows
+    for, and `also`, a second service on the same host, if one is named."""
     base = f'http://openapi.seoul.go.kr:8088/{api_key}/json/{service}'
     today = datetime.now(SEOUL_TZ).date()
     for back in range(2, 10):
@@ -1439,8 +1440,12 @@ def _latest_daily(api_key, service, day_field_ok):
         try:
             d = http_get_json(f'{base}/1/1/{day}')
             body = d.get(service, {})
-            if body.get('list_total_count'):
-                return day, int(body['list_total_count'])
+            if not body.get('list_total_count'):
+                continue
+            if also and not http_get_json(
+                    f'{base.rsplit("/", 1)[0]}/{also}/1/1/{day}').get(also, {}).get('list_total_count'):
+                continue
+            return day, int(body['list_total_count'])
         except RuntimeError:
             continue
     return None, 0
@@ -2890,7 +2895,11 @@ def bus_routes_facts(h, day, d, d_ko):
 def transport_facts(api_key, state):
     """Subway + bus daily totals for the latest available date. Cached per-day in
     state so the second post of the day doesn't re-sum ~42 bus pages."""
-    day, sub_total_rows = _latest_daily(api_key, 'CardSubwayStatsNew', True)
+    # ⚠️ The latest day BOTH feeds have. The city can publish a day's subway
+    # rows before its buses': on 22 December 2026, 19 December had 616 subway
+    # rows and no bus rows, and the KeyError below ended the 20:30 run.
+    day, sub_total_rows = _latest_daily(api_key, 'CardSubwayStatsNew', True,
+                                        also='CardBusStatisticsServiceNew')
     if not day:
         return []
     hist = load_bus_history()
@@ -2999,6 +3008,8 @@ def transport_facts(api_key, state):
             tr_quietest = all_bottom or (fold_station(quietest['SBWY_STNS_NM']), int(quietest['GTON_TNOPE']))
         # Bus: page through the day.
         bd0 = http_get_json(f'{base}/CardBusStatisticsServiceNew/1/1/{day}')
+        require('CardBusStatisticsServiceNew' in bd0,
+                f'transport: no bus rows for {day} ({(bd0.get("RESULT") or {}).get("CODE")})')
         btot_rows = int(bd0['CardBusStatisticsServiceNew']['list_total_count'])
         bus_total = 0
         route = {}
