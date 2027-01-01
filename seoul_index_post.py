@@ -5579,9 +5579,12 @@ def _wx_rows(key, start, end, rows=31):
 
     A month fits in the 31-row default; the summer-to-date span crosses
     months, so its caller asks for enough rows to cover the whole window in
-    one page (the API returns the full range when numOfRows spans it)."""
+    one page (the API returns the full range when numOfRows spans it).
+
+    ⚠️ A longer span gets 90 seconds, not 30: a year is about 390KB and KMA
+    sends it slowly (11, 20 and over 25 seconds on 1 January 2027)."""
     url = WX_BASE.format(key=key, start=start, end=end, rows=rows)
-    stdout = _curl(url)
+    stdout = _curl(url, timeout=90 if rows > 31 else 30)
     try:
         body = json.loads(stdout)['response']['body']
     except (ValueError, KeyError, TypeError):
@@ -5688,6 +5691,9 @@ def check_wxday(key, rows, yday):
     require(min(ta) - 1.5 <= lo <= min(ta), f'wxday: low {lo}, hourly minimum {min(ta)}')
 
 
+WX_YEAR_TRIES = 3
+
+
 def wx_rain_to_date(key, yday):
     """Rain so far in yesterday's month and year at station 108, summed from
     the daily rows: [(id, label_en, label_ko, mm)], or [] when the rows are
@@ -5709,7 +5715,15 @@ def wx_rain_to_date(key, yday):
     month's last day the line reads "Rain in December", and on 31 December
     the year's reads "Rain in 2026". The Korean 누적 강수량 fits both."""
     start = yday.replace(month=1, day=1)
-    rows = _wx_rows(key, f'{start:%Y%m%d}', f'{yday:%Y%m%d}', rows=366)
+    # No rows at all means KMA did not answer: ask up to three times, his
+    # call, 1 January 2027. A missing day is an answer, so it is not retried.
+    for attempt in range(WX_YEAR_TRIES):
+        rows = _wx_rows(key, f'{start:%Y%m%d}', f'{yday:%Y%m%d}', rows=366)
+        if rows:
+            break
+        print(f'Rain-to-date: no answer, attempt {attempt + 1} of {WX_YEAR_TRIES}.')
+        if attempt < WX_YEAR_TRIES - 1:
+            time.sleep(5 * (attempt + 1))
     want = {f'{start + timedelta(days=i):%Y-%m-%d}' for i in range((yday - start).days + 1)}
     got = [r.get('tm') for r in rows]
     if (len(got) != len(want) or set(got) != want

@@ -4327,6 +4327,9 @@ class WxRainToDate(unittest.TestCase):
         self.addCleanup(setattr, S, 'DRY_RUN', S.DRY_RUN)
         S.WX_NORMALS_SAVED = pathlib.Path(tmp.name) / 'wx_rain_normals.json'
         S.DRY_RUN = False
+        self.slept = []
+        self.addCleanup(setattr, S.time, 'sleep', S.time.sleep)
+        S.time.sleep = self.slept.append
 
     def run_with(self, yday, rows):
         real = S._wx_rows
@@ -4349,6 +4352,37 @@ class WxRainToDate(unittest.TestCase):
         self.assertEqual(self.run_with(yday, rows),
                          [('wxday_rain_month', 'Rain so far in November', '11월 누적 강수량', 1.5),
                           ('wxday_rain_year', 'Rain so far in 2026', '2026년 누적 강수량', 16.5)])
+
+    def test_no_answer_is_asked_again_but_a_missing_day_is_not(self):
+        # His call, 1 January 2027.
+        yday = S.date(2026, 11, 13)
+        good, calls, real = self.year(yday, lambda d: '1.0'), [], S._wx_rows
+
+        def run(*answers):
+            calls.clear()
+            self.slept.clear()
+            left = list(answers)
+            S._wx_rows = lambda *a, **k: calls.append(1) or left.pop(0)
+            try:
+                return S.wx_rain_to_date('KEY', yday)
+            finally:
+                S._wx_rows = real
+        self.assertEqual(len(run([], [], good)), 2)
+        self.assertEqual((len(calls), self.slept), (3, [5, 10]))
+        self.assertEqual(run([], [], []), [])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(run(good[:-1]), [])
+        self.assertEqual((len(calls), self.slept), (1, []))
+
+    def test_a_year_of_rows_gets_longer_to_arrive_than_a_day(self):
+        seen, real = [], S._curl
+        S._curl = lambda url, timeout=30, **k: seen.append(timeout) or ''
+        try:
+            S._wx_rows('KEY', '20260101', '20261231', rows=366)
+            S._wx_rows('KEY', '20261231', '20261231')
+        finally:
+            S._curl = real
+        self.assertEqual(seen, [90, 30])
 
     def test_so_far_goes_once_the_month_or_the_year_is_over(self):
         # His call, 1 January 2027.
