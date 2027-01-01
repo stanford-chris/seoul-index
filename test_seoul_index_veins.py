@@ -4339,6 +4339,18 @@ class WxRainToDate(unittest.TestCase):
                          [('wxday_rain_month', 'Rain so far in November', '11월 누적 강수량', 1.5),
                           ('wxday_rain_year', 'Rain so far in 2026', '2026년 누적 강수량', 16.5)])
 
+    def test_so_far_goes_once_the_month_or_the_year_is_over(self):
+        # His call, 1 January 2027.
+        def labels(*ymd):
+            yday = S.date(*ymd)
+            return [t[1] for t in self.run_with(yday, self.year(yday))]
+        self.assertEqual(labels(2026, 12, 31), ['Rain in December', 'Rain in 2026'])
+        self.assertEqual(labels(2026, 12, 30), ['Rain so far in December', 'Rain so far in 2026'])
+        self.assertEqual(labels(2026, 11, 30), ['Rain in November', 'Rain so far in 2026'])
+        self.assertEqual(labels(2027, 1, 31), ['Rain in January'])
+        self.assertEqual(labels(2027, 2, 28), ['Rain in February', 'Rain so far in 2027'])
+        self.assertEqual(labels(2028, 2, 28), ['Rain so far in February', 'Rain so far in 2028'])
+
     def test_a_missing_day_or_another_station_drops_both_lines(self):
         yday = S.date(2026, 11, 13)
         rows = self.year(yday, lambda d: '2.0')
@@ -4370,7 +4382,7 @@ class WxRainToDate(unittest.TestCase):
             info = S.RANKED_CARD_INFO.pop('wxday', {})
         labels = [f['label_en'] for f in facts]
         self.assertEqual(labels[:3], ['High', 'Low', 'Rain'])
-        extra = [l for l in labels[3:] if l.startswith('Rain so far')]
+        extra = [l for l in labels[3:] if l.startswith(('Rain so far in ', 'Rain in '))]
         self.assertTrue(extra)
         month = [l for l in extra if not l[-4:].isdigit()]
         year = [l for l in extra if l[-4:].isdigit()]

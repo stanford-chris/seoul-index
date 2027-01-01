@@ -5659,7 +5659,11 @@ def wx_rain_to_date(key, yday):
     MISSING row is not, so every day must be present, station 108, once;
     otherwise both lines drop and the card keeps its daily lines. On the 1st
     the month line would only repeat yesterday's rain, and in January the
-    year line would only repeat the month's, so each is left off then."""
+    year line would only repeat the month's, so each is left off then.
+
+    "So far" goes once the period is over, his call, 1 January 2027: on the
+    month's last day the line reads "Rain in December", and on 31 December
+    the year's reads "Rain in 2026". The Korean 누적 강수량 fits both."""
     start = yday.replace(month=1, day=1)
     rows = _wx_rows(key, f'{start:%Y%m%d}', f'{yday:%Y%m%d}', rows=366)
     want = {f'{start + timedelta(days=i):%Y-%m-%d}' for i in range((yday - start).days + 1)}
@@ -5671,12 +5675,15 @@ def wx_rain_to_date(key, yday):
     month = f'{yday:%Y-%m}'
     year_mm = sum(_wx_num(r, 'sumRn') or 0 for r in rows)
     month_mm = sum(_wx_num(r, 'sumRn') or 0 for r in rows if r['tm'].startswith(month))
+    today = yday + timedelta(days=1)
+    month_en = 'Rain in' if today.day == 1 else 'Rain so far in'
+    year_en = 'Rain in' if today.year != yday.year else 'Rain so far in'
     out = []
     if yday.day > 1:
-        out.append(('wxday_rain_month', f'Rain so far in {yday:%B}',
+        out.append(('wxday_rain_month', f'{month_en} {yday:%B}',
                     f'{yday.month}월 누적 강수량', round(month_mm, 1)))
     if yday.month > 1:
-        out.append(('wxday_rain_year', f'Rain so far in {yday.year}',
+        out.append(('wxday_rain_year', f'{year_en} {yday.year}',
                     f'{yday.year}년 누적 강수량', round(year_mm, 1)))
     return out
 
