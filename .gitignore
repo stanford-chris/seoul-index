@@ -74,5 +74,8 @@ station_rank_history.json
 korail_station_history.json
 railcommuter_cache.json
 
+# Last good KMA rain averages, used when the service does not answer
+wx_rain_normals.json
+
 # Saved Bluesky session: live tokens (bsky_session.py)
 .bsky_session*

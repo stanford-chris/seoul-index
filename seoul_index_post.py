@@ -5720,11 +5720,40 @@ def _kma_table(text):
     return rows if head else None
 
 
+# The last good answer, kept because the service often times out: the two
+# average lines were missing from the 30 and 31 December 2026 cards. The
+# figures are published once a decade, so a saved copy is the same figure.
+# His call, 1 January 2027. Written by a live run whenever KMA answers.
+WX_NORMALS_SAVED = Path(__file__).with_name('wx_rain_normals.json')
+
+
+def _rain_normals_ok(by_month, year_mm):
+    """Twelve months that sum to the year (to 0.15mm, for KMA's rounding of
+    each figure to 0.1)."""
+    return (sorted(by_month) == list(range(1, 13))
+            and abs(sum(by_month.values()) - year_mm) <= 0.15)
+
+
+def _saved_rain_normals():
+    """The saved normals, or None; held to the same check as a fresh answer."""
+    try:
+        d = json.loads(WX_NORMALS_SAVED.read_text())
+        by_month, year_mm = {int(m): float(v) for m, v in d['months'].items()}, float(d['year'])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print('Rain normals: no usable saved copy.')
+        return None
+    if not _rain_normals_ok(by_month, year_mm):
+        print('Rain normals: the saved copy fails its check.')
+        return None
+    print('Rain normals: using the saved copy.')
+    return by_month, year_mm
+
+
 def wx_rain_normals(hub_key):
     """{month number: mm} and the yearly mm of station 108's 1991-2020 rain
-    normal, or None. Withheld unless the twelve months are all there, every
-    row is ST 2021 and STN 108, and the months sum to the year (to 0.15mm,
-    for KMA's rounding of each figure to 0.1)."""
+    normal, or None. An answer counts only when the twelve months are all
+    there, every row is ST 2021 and STN 108, and the months sum to the year;
+    otherwise the saved copy of the last good answer is used."""
     if not hub_key:
         return None
     months = _kma_table(_curl(WX_NORM.format(norm='M', key=hub_key)))
@@ -5736,12 +5765,17 @@ def wx_rain_normals(hub_key):
         by_month = {int(r['MM']): float(r['RN']) for r in months}
         year_mm = float(year[0]['RN'])
     except (ValueError, KeyError, TypeError):
-        print('Rain normals withheld: the answer is not twelve months and a year for station 108.')
-        return None
-    if sorted(by_month) != list(range(1, 13)) or abs(sum(by_month.values()) - year_mm) > 0.15:
-        print(f'Rain normals withheld: months {sorted(by_month)} sum to '
+        print('Rain normals: the answer is not twelve months and a year for station 108.')
+        return _saved_rain_normals()
+    if not _rain_normals_ok(by_month, year_mm):
+        print(f'Rain normals: months {sorted(by_month)} sum to '
               f'{sum(by_month.values()):.1f}mm against the year {year_mm}mm.')
-        return None
+        return _saved_rain_normals()
+    if not DRY_RUN:
+        try:
+            write_json_atomic(WX_NORMALS_SAVED, {'months': by_month, 'year': year_mm})
+        except OSError as e:
+            print(f'Rain normals: could not save a copy ({e}).')
     return by_month, year_mm
 
 

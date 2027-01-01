@@ -4317,6 +4317,17 @@ class WxRainToDate(unittest.TestCase):
 
     REAL_SELECT = staticmethod(S.select)
 
+    def setUp(self):
+        # Never the live saved copy: these tests feed made-up answers.
+        import pathlib
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr, S, 'WX_NORMALS_SAVED', S.WX_NORMALS_SAVED)
+        self.addCleanup(setattr, S, 'DRY_RUN', S.DRY_RUN)
+        S.WX_NORMALS_SAVED = pathlib.Path(tmp.name) / 'wx_rain_normals.json'
+        S.DRY_RUN = False
+
     def run_with(self, yday, rows):
         real = S._wx_rows
         S._wx_rows = lambda key, start, end, rows_=None, **kw: rows
@@ -4413,6 +4424,7 @@ class WxRainToDate(unittest.TestCase):
     def test_the_published_normals_are_read_and_checked_against_each_other(self):
         by_month, year = self.normals()
         self.assertEqual((by_month[11], year), (51.1, 1417.9))
+        S.WX_NORMALS_SAVED.unlink()   # so a bad answer has nothing to fall back on
         self.assertIsNone(self.normals(year='1500.0'))                  # months do not sum to it
         self.assertIsNone(self.normals(months={11: 51.1}, year='51.1'))  # not twelve months
         self.assertIsNone(self.normals(stn='112'))
@@ -4423,6 +4435,26 @@ class WxRainToDate(unittest.TestCase):
             self.assertIsNone(S.wx_rain_normals('HUB'))
         finally:
             S._curl = real
+
+    def test_the_saved_copy_stands_in_when_kma_does_not_answer(self):
+        # His call, 1 January 2027: the service times out often.
+        good = self.normals()
+        self.assertEqual(self.normals(year='1500.0'), good)   # a bad answer
+        self.assertEqual(self.normals(stn='112'), good)
+        real = S._curl
+        S._curl = lambda *a, **k: ''                          # a timeout
+        try:
+            self.assertEqual(S.wx_rain_normals('HUB'), good)
+            for bad in ('{"months": {"11": 51.1}, "year": 51.1}', 'not json', '[]'):
+                S.WX_NORMALS_SAVED.write_text(bad)
+                self.assertIsNone(S.wx_rain_normals('HUB'))
+        finally:
+            S._curl = real
+
+    def test_a_dry_run_saves_nothing(self):
+        S.DRY_RUN = True
+        self.assertIsNotNone(self.normals())
+        self.assertFalse(S.WX_NORMALS_SAVED.exists())
 
     def test_each_average_follows_its_own_total_and_never_stands_alone(self):
         yday = S.datetime.now(S.SEOUL_TZ).date() - S.timedelta(days=1)
