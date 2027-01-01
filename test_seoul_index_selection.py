@@ -37,6 +37,51 @@ POOL = ([f(f'crowd{i}', 'crowd') for i in range(8)]
         + [f(f'air{i}', 'air') for i in range(2)])          # too small to promote
 
 
+class RestingLows(unittest.TestCase):
+    """The Gangseo riverbank closed the crowd card three days running, 28 to
+    30 December 2026."""
+    NOW = datetime(2026, 12, 31, 12, 0)
+
+    def lows(self, *recs):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'cards.jsonl'
+            p.write_text('\n'.join(r if isinstance(r, str) else json.dumps(r) for r in recs))
+            with unittest.mock.patch.object(S, 'CARD_LOG', p):
+                return S.resting_lows(self.NOW)
+
+    def card(self, at, *rows, cats=('crowd',)):
+        return {'at': at, 'cats': list(cats), 'lines': [{'label': l, 'value': v} for l, v in rows]}
+
+    def test_the_emptiest_place_rests_and_the_busy_ones_do_not(self):
+        self.assertEqual(self.lows(self.card(
+            '2026-12-30 08:34:58', ('The crowd at Gangnam Station', '37,000'),
+            ('In Myeongdong', '35,000'), ('At the Gangseo riverbank', '150'))), {'the Gangseo riverbank'})
+
+    def test_shares_count_too_with_or_without_the_article(self):
+        for label in ('the Gangseo riverbank', 'Gangseo riverbank'):
+            self.assertEqual(self.lows(self.card(
+                '2026-12-29 16:33:54', ('Yeonnam-dong', '31.9%'), (label, '9.6%'))), {'the Gangseo riverbank'})
+
+    def test_an_old_card_another_vein_and_a_lone_row_rest_nothing(self):
+        rows = (('In Jamsil', '900'), ('On Nodeul Island', '350'))
+        self.assertEqual(self.lows(
+            self.card('2026-12-26 12:00:00', *rows), self.card('2026-12-30 12:00:00', *rows, cats=('air',)),
+            self.card('2026-12-30 12:00:00', rows[1]), 'not json', {'cats': ['crowd']}), set())
+
+    def test_no_log_rests_nothing(self):
+        with unittest.mock.patch.object(S, 'CARD_LOG', Path('/nonexistent/x')):
+            self.assertEqual(S.resting_lows(self.NOW), set())
+
+    def test_the_window_steps_over_a_resting_place_and_keeps_its_size(self):
+        rest = {'the Gangseo riverbank', 'Nodeul Island'}
+        self.assertTrue(any(s['en'] in rest for s in S.CROWD_SPOTS))
+        for i in range(len(S.CROWD_SPOTS)):
+            got = [s['en'] for s in S.crowd_window({'crowd_i': i}, rest)]
+            self.assertEqual(len(set(got)), S.CROWD_WINDOW)
+            self.assertFalse(rest & set(got))
+
+
 class VeinFloor(unittest.TestCase):
     def test_never_posted_vein_is_promoted_and_pool_narrowed(self):
         pool, cat = S.promote_starved(POOL, {'cat_last_at': {'crowd': ago(0)}})

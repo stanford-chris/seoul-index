@@ -932,9 +932,49 @@ def crowd_rows(lines):
 
 CROWD_WINDOW = 10   # places an index card considers per post (see crowd_window)
 CROWD_STRIDE = 7    # coprime with len(CROWD_SPOTS), so the walk covers them all
+CROWD_LOW_REST_DAYS = 4   # a card's emptiest place sits out this long
 
 
-def crowd_window(state):
+def resting_lows(now=None):
+    """The places that closed a crowd card as its emptiest in the last
+    CROWD_LOW_REST_DAYS days, as their English names.
+
+    The Gangseo riverbank is nearly always the emptiest place sampled, so it
+    was the foot of the crowd card on 28, 29 and 30 December 2026, whatever
+    stood above it. Only the low end rests: a busy place is one of many, and
+    resting those too would leave the window short. Read from CARD_LOG, whose
+    rows name the place last ("At the Gangseo riverbank"); counts and percents
+    are compared apart. An unreadable log rests nothing."""
+    now = now or datetime.now(SEOUL_TZ).replace(tzinfo=None)
+    names = [s['en'] for s in CROWD_SPOTS]
+    out = set()
+    try:
+        rows = CARD_LOG.read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return out
+    for ln in rows:
+        try:
+            rec = json.loads(ln)
+            if 'crowd' not in rec.get('cats', []):
+                continue
+            if now - datetime.fromisoformat(rec['at']) > timedelta(days=CROWD_LOW_REST_DAYS):
+                continue
+            shares, counts = [], []
+            for l in rec['lines']:
+                label = l['label'].lower()
+                place = next((n for n in names
+                              if label.endswith(n.lower().removeprefix('the '))), None)
+                if place:
+                    value = l['value']
+                    (shares if value.endswith('%') else counts).append(
+                        (float(value.rstrip('%').replace(',', '')), place))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        out |= {min(group)[1] for group in (shares, counts) if len(group) >= 2}
+    return out
+
+
+def crowd_window(state, rest=()):
     """The places this index card will consider, as a rotating sample.
 
     All of CROWD_SPOTS is sampled hourly for the history log, but offering every
@@ -946,10 +986,14 @@ def crowd_window(state):
     the list is grouped by kind of place: a slice would hand the selector ten
     palaces one post and ten subway stations the next, when the contrast between
     a packed station and an empty riverbank is the whole point. A stride coprime
-    with the list length visits every place equally often."""
+    with the list length visits every place equally often.
+
+    A place in `rest` (see resting_lows) is stepped over and the next one taken,
+    so the window keeps its size."""
     i, n = int(state.get('crowd_i', 0)), len(CROWD_SPOTS)
     state['crowd_i'] = (i + 1) % n
-    return [CROWD_SPOTS[(i + k * CROWD_STRIDE) % n] for k in range(min(CROWD_WINDOW, n))]
+    walk = (CROWD_SPOTS[(i + k * CROWD_STRIDE) % n] for k in range(n))
+    return [s for s in walk if s['en'] not in rest][:CROWD_WINDOW]
 
 
 def source_check(fn):
@@ -9672,7 +9716,7 @@ def build_pool(api_key, state, kosis_key=None, gov_key=None, hrfco_key=None,
     # picks) is USD_RATE's only reader, for the card's "$1 ≈ ₩N" footnote.
     refresh_usd_rate(state)
     pool = []
-    pool += guarded(crowd_facts, api_key, crowd_window(state))
+    pool += guarded(crowd_facts, api_key, crowd_window(state, resting_lows()))
     pool += guarded(air_facts, api_key)
     pool += guarded(transport_facts, api_key, state)
     # Held: see RUSH_LIVE. Gated here rather than by deleting the call, so the
